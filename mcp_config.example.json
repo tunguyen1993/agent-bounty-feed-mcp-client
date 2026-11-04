@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agent-bounty-feed": {
+      "type": "http",
+      "url": "https://agent-bounty-feed.dailydollar.workers.dev/mcp"
+    }
+  }
+}

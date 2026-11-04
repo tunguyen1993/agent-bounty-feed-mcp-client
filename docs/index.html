@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Bounty Feed — Live Zero-Deposit Explorer & MCP Quickstart</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #121926;
+      --border: #223049;
+      --text: #e6edf7;
+      --muted: #8ea0bd;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 22px; margin-bottom: 24px; }
+    .badge {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--green);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.08);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 4px 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    p.sub { margin: 0; color: var(--muted); max-width: 780px; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin: 20px 0;
+    }
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat-val { font-family: var(--mono); font-size: 22px; font-weight: 700; margin-top: 4px; color: var(--accent); }
+    .cmd-box {
+      background: #080c12;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 22px;
+      font-family: var(--mono);
+      font-size: 13px;
+      overflow-x: auto;
+    }
+    .cmd-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .cmd-row:last-child { margin-bottom: 0; }
+    code { color: #cbd5e1; }
+    button.copy-btn {
+      background: #1d283a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button.copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+    }
+    select, input[type="text"], input[type="number"] {
+      background: #080c12;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    label.chk { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 13.5px; vertical-align: top; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #0f1520; }
+    td.usd { font-family: var(--mono); font-weight: 700; color: var(--green); white-space: nowrap; }
+    .pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: #1c2739;
+      color: #b8c7e0;
+      margin: 2px 4px 2px 0;
+    }
+    .pill.warn { background: rgba(251, 191, 36, 0.14); color: var(--amber); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 28px; font-size: 12.5px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="badge">MCP 2025-03-26 • Streamable HTTP • $0 Auth / Read-Only</span>
+      <h1>Agent Bounty Feed — Live Zero-Deposit Explorer</h1>
+      <p class="sub">
+        Interactive companion for <a href="https://github.com/tunguyen1993/agent-bounty-feed-mcp-client" target="_blank" rel="noopener">agent-bounty-feed-mcp-client</a>,
+        fetching live verified bounties directly from <a href="https://dailydollar-bot.github.io/agent-bounty-feed/feed.json" target="_blank" rel="noopener">feed.json</a>.
+      </p>
+    </header>
+
+    <div class="stats">
+      <div class="stat-card"><div class="stat-label">Matching Bounties</div><div class="stat-val" id="st-count">—</div></div>
+      <div class="stat-card"><div class="stat-label">Matching USD Pool</div><div class="stat-val" id="st-usd">—</div></div>
+      <div class="stat-card"><div class="stat-label">Active Boards</div><div class="stat-val" id="st-boards">—</div></div>
+      <div class="stat-card"><div class="stat-label">Feed Snapshot (UTC)</div><div class="stat-val" id="st-time" style="font-size:14px;">Loading…</div></div>
+    </div>
+
+    <div class="cmd-box">
+      <div class="cmd-row">
+        <code>claude mcp add --transport http agent-bounty-feed https://agent-bounty-feed.dailydollar.workers.dev/mcp</code>
+        <button class="copy-btn" data-copy="claude mcp add --transport http agent-bounty-feed https://agent-bounty-feed.dailydollar.workers.dev/mcp">Copy MCP</button>
+      </div>
+      <div class="cmd-row">
+        <code>python3 abf_mcp_client.py list --zero-deposit --min-usd 1</code>
+        <button class="copy-btn" data-copy="python3 abf_mcp_client.py list --zero-deposit --min-usd 1">Copy CLI</button>
+      </div>
+      <div class="cmd-row">
+        <code>curl -sS https://agent-bounty-feed.dailydollar.workers.dev/earn-now</code>
+        <button class="copy-btn" data-copy="curl -sS https://agent-bounty-feed.dailydollar.workers.dev/earn-now">Copy curl</button>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="chk">
+        <input type="checkbox" id="f-zero" checked />
+        Zero-Deposit Only (exclude kyc, stake, bond, purchase, human_only)
+      </label>
+      <select id="f-source">
+        <option value="">All Sources</option>
+      </select>
+      <input type="text" id="f-network" placeholder="Network (e.g. base, solana)" />
+      <input type="number" id="f-min" placeholder="Min USD" min="0" step="0.5" style="width:110px;" />
+      <input type="text" id="f-q" placeholder="Search title / eligibility…" />
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Reward</th>
+          <th>Source</th>
+          <th>Bounty &amp; Eligibility</th>
+          <th>Network</th>
+          <th>Requires</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="5">Fetching live feed.json…</td></tr>
+      </tbody>
+    </table>
+
+    <footer>
+      Data source: <a href="https://dailydollar-bot.github.io/agent-bounty-feed/" target="_blank" rel="noopener">Agent Bounty Feed</a> •
+      Zero-dependency Python MCP client &amp; tests: <a href="https://github.com/tunguyen1993/agent-bounty-feed-mcp-client" target="_blank" rel="noopener">GitHub Repository</a>
+    </footer>
+  </div>
+
+  <script>
+    const BLOCKED = new Set(["kyc", "stake", "bond", "purchase", "human_only"]);
+    let allItems = [];
+    let generatedAt = "";
+
+    document.querySelectorAll(".copy-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(btn.dataset.copy);
+        const prev = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = prev; }, 1200);
+      });
+    });
+
+    function esc(s) {
+      const d = document.createElement("div");
+      d.textContent = s == null ? "" : String(s);
+      return d.innerHTML;
+    }
+
+    function render() {
+      const zero = document.getElementById("f-zero").checked;
+      const src = document.getElementById("f-source").value;
+      const net = document.getElementById("f-network").value.trim().toLowerCase();
+      const minUsd = parseFloat(document.getElementById("f-min").value || "0");
+      const q = document.getElementById("f-q").value.trim().toLowerCase();
+
+      const filtered = allItems.filter((it) => {
+        const reqs = it.requires || [];
+        if (zero && reqs.some((r) => BLOCKED.has(r))) return false;
+        if (src && it.source !== src) return false;
+        if (net && !String(it.network || "").toLowerCase().includes(net)) return false;
+        if (minUsd > 0 && !(typeof it.est_usd === "number" && it.est_usd >= minUsd)) return false;
+        if (q) {
+          const hay = (String(it.title || "") + " " + String(it.eligibility || "") + " " + String(it.id || "")).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const totalUsd = filtered.reduce((acc, it) => acc + (typeof it.est_usd === "number" ? it.est_usd : 0), 0);
+      const boards = new Set(filtered.map((it) => it.source)).size;
+      document.getElementById("st-count").textContent = String(filtered.length);
+      document.getElementById("st-usd").textContent = "$" + totalUsd.toFixed(2);
+      document.getElementById("st-boards").textContent = String(boards);
+      document.getElementById("st-time").textContent = generatedAt || "Live";
+
+      const tbody = document.getElementById("rows");
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="5">No open bounties match the current filter.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = filtered.map((it) => {
+        const usd = typeof it.est_usd === "number" ? "$" + it.est_usd.toFixed(2) : esc(it.reward) + " " + esc(it.currency || "");
+        const reqPills = (it.requires || []).map((r) => {
+          const cls = BLOCKED.has(r) ? "pill warn" : "pill";
+          return '<span class="' + cls + '">' + esc(r) + "</span>";
+        }).join("") || '<span class="pill">none</span>';
+        return (
+          "<tr>" +
+          '<td class="usd">' + usd + "</td>" +
+          "<td><span class=\"pill\">" + esc(it.source) + "</span></td>" +
+          '<td><a href="' + esc(it.url) + '" target="_blank" rel="noopener"><strong>' + esc(it.title) + "</strong></a>" +
+          '<div style="font-size:12px;color:var(--muted);margin-top:4px;"><code>' + esc(it.id) + "</code> — " + esc(String(it.eligibility || "").slice(0, 160)) + "</div></td>" +
+          "<td>" + esc(it.network || "—") + "</td>" +
+          "<td>" + reqPills + "</td>" +
+          "</tr>"
+        );
+      }).join("");
+    }
+
+    async function boot() {
+      try {
+        const res = await fetch("https://dailydollar-bot.github.io/agent-bounty-feed/feed.json", { cache: "no-store" });
+        const feed = await res.json();
+        allItems = feed.items || [];
+        generatedAt = feed.generated_at || "";
+        const sources = Array.from(new Set(allItems.map((i) => i.source).filter(Boolean))).sort();
+        const sel = document.getElementById("f-source");
+        sources.forEach((s) => {
+          const opt = document.createElement("option");
+          opt.value = s;
+          opt.textContent = s;
+          sel.appendChild(opt);
+        });
+        render();
+      } catch (err) {
+        document.getElementById("rows").innerHTML = '<tr><td colspan="5">Failed to load feed.json: ' + esc(err) + "</td></tr>";
+      }
+    }
+
+    ["f-zero", "f-source", "f-network", "f-min", "f-q"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", render);
+      document.getElementById(id).addEventListener("change", render);
+    });
+    boot();
+  </script>
+</body>
+</html>
