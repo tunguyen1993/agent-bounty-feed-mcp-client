@@ -35,16 +35,55 @@ class MCPError(RuntimeError):
     """Raised when the MCP server returns a JSON-RPC or tool execution error."""
 
 
-def parse_streamable_http_body(raw_text: str, content_type: str = "") -> Dict[str, Any]:
+def _jsonrpc_id_matches(actual: Any, expected: Any) -> bool:
+    """Compare JSON-RPC IDs without Python's bool/int coercion (True == 1)."""
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        return False
+    return actual == expected
+
+
+def _select_jsonrpc_response(
+    candidates: List[Dict[str, Any]],
+    expected_id: Optional[Any],
+    empty_msg: str,
+) -> Dict[str, Any]:
+    """Select the matching JSON-RPC response envelope from parsed candidates."""
+    responses = [
+        entry
+        for entry in candidates
+        if isinstance(entry, dict) and ("result" in entry or "error" in entry)
+    ]
+    if not responses:
+        raise MCPError(empty_msg)
+    if expected_id is None:
+        return responses[-1]
+    for entry in reversed(responses):
+        if "id" in entry and _jsonrpc_id_matches(entry.get("id"), expected_id):
+            return entry
+    for entry in reversed(responses):
+        if entry.get("id") is None and entry.get("error"):
+            return entry
+    raise MCPError(
+        f"JSON-RPC response id mismatch: expected {expected_id!r}, got {responses[-1].get('id')!r}"
+    )
+
+
+def parse_streamable_http_body(
+    raw_text: str,
+    content_type: str = "",
+    expected_id: Optional[Any] = None,
+) -> Dict[str, Any]:
     """Parse either application/json or text/event-stream (SSE) JSON-RPC payloads."""
     stripped = raw_text.strip()
     if not stripped:
         return {}
     if "text/event-stream" in content_type.lower() or stripped.startswith(("event:", "data:")):
-        last_json: Optional[Dict[str, Any]] = None
+        candidates: List[Dict[str, Any]] = []
         data_lines: List[str] = []
+        saw_sse_data = False
         for line in raw_text.splitlines() + [""]:
             if line.startswith("data:"):
+                saw_sse_data = True
                 data_lines.append(line[5:].lstrip())
             elif line.strip() == "" and data_lines:
                 joined = "\n".join(data_lines).strip()
@@ -52,17 +91,30 @@ def parse_streamable_http_body(raw_text: str, content_type: str = "") -> Dict[st
                 if joined and joined != "[DONE]":
                     parsed = json.loads(joined)
                     if isinstance(parsed, dict):
-                        last_json = parsed
-        if last_json is not None:
-            return last_json
+                        candidates.append(parsed)
+                    elif isinstance(parsed, list):
+                        candidates.extend(item for item in parsed if isinstance(item, dict))
+        if candidates or saw_sse_data or stripped.startswith(("event:", "data:")):
+            return _select_jsonrpc_response(
+                candidates,
+                expected_id=expected_id,
+                empty_msg="No JSON-RPC response in SSE stream",
+            )
     parsed_direct = json.loads(stripped)
     if isinstance(parsed_direct, list):
-        for entry in reversed(parsed_direct):
-            if isinstance(entry, dict) and ("result" in entry or "error" in entry):
-                return entry
-        raise MCPError("Empty JSON-RPC batch response")
+        return _select_jsonrpc_response(
+            parsed_direct,
+            expected_id=expected_id,
+            empty_msg="Empty JSON-RPC batch response",
+        )
     if not isinstance(parsed_direct, dict):
         raise MCPError(f"Unexpected MCP payload type: {type(parsed_direct).__name__}")
+    if expected_id is not None:
+        return _select_jsonrpc_response(
+            [parsed_direct],
+            expected_id=expected_id,
+            empty_msg="Missing result or error in JSON-RPC response",
+        )
     return parsed_direct
 
 
@@ -92,10 +144,12 @@ class AgentBountyFeedMCPClient:
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
 
+        expected_id: Optional[int] = None
         payload: Dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if not is_notification:
             self._req_id += 1
-            payload["id"] = self._req_id
+            expected_id = self._req_id
+            payload["id"] = expected_id
         if params is not None:
             payload["params"] = params
 
@@ -123,7 +177,11 @@ class AgentBountyFeedMCPClient:
         if is_notification or not raw_bytes.strip():
             return None
 
-        envelope = parse_streamable_http_body(raw_bytes.decode("utf-8", "replace"), content_type)
+        envelope = parse_streamable_http_body(
+            raw_bytes.decode("utf-8", "replace"),
+            content_type,
+            expected_id=expected_id,
+        )
         if "error" in envelope and envelope["error"]:
             err = envelope["error"]
             raise MCPError(f"JSON-RPC error {err.get('code')}: {err.get('message')}")

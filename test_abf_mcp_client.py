@@ -3,12 +3,31 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
 from typing import Any, Dict, List, Optional
+from unittest import mock
 
 import abf_mcp_client as abf
+
+
+class _FakeHTTPResponse:
+    def __init__(self, body: str, content_type: str = "application/json", headers: Optional[Dict[str, str]] = None) -> None:
+        self._body = body.encode("utf-8")
+        self.headers: Dict[str, str] = {"Content-Type": content_type}
+        if headers:
+            self.headers.update(headers)
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> "_FakeHTTPResponse":
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
+        return False
 
 
 class OfflineProtocolParsingTests(unittest.TestCase):
@@ -62,6 +81,87 @@ class OfflineProtocolParsingTests(unittest.TestCase):
         self.assertEqual(res["next_since"], "2026-11-04T12:00:00Z")
         self.assertIsNone(res["next_after_id"])
         self.assertEqual(calls[1]["arguments"]["after_id"], "taskmarket:TSK-1")
+
+    def test_parse_sse_ignores_trailing_notification_and_selects_expected_id(self) -> None:
+        sse = (
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","id":1,"result":{"step":"first"}}\n\n'
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","id":2,"result":{"step":"second"}}\n\n'
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"p":1}}\n\n'
+        )
+        latest = abf.parse_streamable_http_body(sse, "text/event-stream")
+        self.assertEqual(latest["id"], 2)
+        self.assertEqual(latest["result"]["step"], "second")
+
+        matched = abf.parse_streamable_http_body(sse, "text/event-stream", expected_id=1)
+        self.assertEqual(matched["id"], 1)
+        self.assertEqual(matched["result"]["step"], "first")
+
+    def test_parse_sse_notification_only_raises_mcp_error(self) -> None:
+        sse = (
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"p":1}}\n\n'
+        )
+        with self.assertRaises(abf.MCPError):
+            abf.parse_streamable_http_body(sse, "text/event-stream")
+
+    def test_post_jsonrpc_rejects_mismatched_response_id(self) -> None:
+        client = abf.AgentBountyFeedMCPClient(endpoint="https://example.invalid/mcp")
+
+        def fake_urlopen(req: Any, timeout: float = 15.0) -> _FakeHTTPResponse:
+            sent = json.loads(req.data.decode("utf-8"))
+            return _FakeHTTPResponse(
+                json.dumps({"jsonrpc": "2.0", "id": sent["id"] + 99, "result": {"serverInfo": {"name": "wrong"}}})
+            )
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(abf.MCPError):
+                client.initialize()
+
+    def test_post_jsonrpc_sse_with_trailing_notification_returns_matching_result(self) -> None:
+        client = abf.AgentBountyFeedMCPClient(endpoint="https://example.invalid/mcp")
+
+        def fake_urlopen(req: Any, timeout: float = 15.0) -> _FakeHTTPResponse:
+            sent = json.loads(req.data.decode("utf-8"))
+            method = sent.get("method")
+            if method == "initialize":
+                body = (
+                    "event: message\n"
+                    f'data: {{"jsonrpc":"2.0","id":{sent["id"]},"result":{{"serverInfo":{{"name":"mock"}}}}}}\n\n'
+                    "event: message\n"
+                    'data: {"jsonrpc":"2.0","method":"notifications/message","params":{"msg":"ready"}}\n\n'
+                )
+                return _FakeHTTPResponse(body, content_type="text/event-stream")
+            if method == "tools/list":
+                body = (
+                    "event: message\n"
+                    f'data: {{"jsonrpc":"2.0","id":{sent["id"]},"result":{{"tools":[{{"name":"list_bounties"}}]}}}}\n\n'
+                    "event: message\n"
+                    'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"p":1}}\n\n'
+                )
+                return _FakeHTTPResponse(body, content_type="text/event-stream")
+            raise AssertionError(f"Unexpected method: {method}")
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            tools = client.list_tools()
+
+        self.assertEqual(len(tools), 1)
+        self.assertEqual(tools[0]["name"], "list_bounties")
+
+    def test_post_jsonrpc_allows_null_id_jsonrpc_error(self) -> None:
+        client = abf.AgentBountyFeedMCPClient(endpoint="https://example.invalid/mcp")
+
+        def fake_urlopen(req: Any, timeout: float = 15.0) -> _FakeHTTPResponse:
+            return _FakeHTTPResponse(
+                json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+            )
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            with self.assertRaises(abf.MCPError) as ctx:
+                client.initialize()
+        self.assertIn("-32700", str(ctx.exception))
 
 
 @unittest.skipIf(os.environ.get("ABF_SKIP_LIVE") == "1", "Live network tests skipped via ABF_SKIP_LIVE=1")
